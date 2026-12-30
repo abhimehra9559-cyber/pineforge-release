@@ -2,7 +2,7 @@
 """live/receiver.py is ended and started again in its worst moments, and its act() fails: each order goes out once and in turn.
 
 Usage: live_receiver_scenes.py [path of receiver.py]. It sends the messages itself, on this machine; no broker, no pineforge-live."""
-import atexit, hashlib, hmac, json, os, random, socket, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import atexit, hashlib, hmac, json, os, random, re, socket, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -222,6 +222,10 @@ def nobody_knows(folder, contracts, how, after, **switch):
         run.start()
     until(lambda: "NOBODY KNOWS" in run.cries(), "it says that nobody knows")
     expect([word in run.cries() for word in ("look once more", "--after test 999999")], [True, True], "that one look isn't enough, and what to type if the run was begun anew since")
+    expect([word in run.cries() for word in (f"ORDER 2, SELL {contracts} TEST, entry, price of 01 Jan 00:00 UTC, which came here at ", "begun this run anew AFTER that moment", "SINCE THIS ORDER CAME", "there is no way back")], [True] * 4, "which order it is, since when the run would have to be new, and that 999999 can't be taken back")
+    expect(bool(re.search(r"which came here at \d\d [A-Z][a-z]{2} \d\d:\d\d:\d\d: NOBODY KNOWS", run.cries())), True, "the hour with its day, for the message can stand over a night")
+    text = run.cries()[run.cries().index("NOBODY KNOWS"):]
+    expect(text.index("--done test 2") < text.index("--leave test 2") < text.index("--after test 999999"), True, "the three words for this order stand in front of the one for a run begun anew")
     expect(run.send(4), 200, "one more order, it looks at once")
     time.sleep(0.3)
     expect(run.acted(), [1, 2], "order 2 is not sent again, and nothing passes it")
@@ -316,8 +320,10 @@ def the_old_run_waits_here_while_a_new_one_begins(folder):
             run.start()
         until(lambda: comes in run.cries(), f"{how}: it says so")
         expect(how == "no line" or "--after test 999999" in run.cries(), True, f"{how}: and what to type if the run was begun anew")
+        expect(how != "missing" or "SINCE ORDER 3 CAME, AT " in run.cries(), True, "missing: since when the run would have to be new")
         before = run.acted()
-        run.type("--after", "test", "999999")
+        said = run.type("--after", "test", "999999")
+        expect([word in said for word in ("count as done", "there is no way back", "Its last order came")], [True] * 3, f"{how}: what the word has done, and how old the run's last order is")
         (there / "line.txt").touch()
         expect([run.send(2), run.send(5), run.send(1, run="test-2"), run.send(2, run="test-2")], [200] * 4, f"{how}: the missing one comes, the line is back, the new run begins")
         until(lambda: run.others() == [1, 2], f"{how}: the new run's orders go out")
@@ -401,6 +407,14 @@ def only_a_part_of_an_entry_went_in(folder):
     expect([run.send(6, contracts=6, exit_of=2), run.send(7, contracts=36, exit_of=4), run.send(8, contracts=2)], [200] * 3, "one exit more of each of the two, behind a start")
     until(lambda: run.acted()[-1] == 8, "order 8")
     expect(run.units()[5:], ["7:36", "8:2"], "nothing of order 2 is left to close, the other entry is there as a whole")
+    expect([run.send(9, contracts=2, exit_of=8), run.send(10, contracts=14), run.send(11, contracts=14, exit_of=10)], [200] * 3, "one entry more, and its exit")
+    until(lambda: run.acted()[-1] == 10, "the broker has order 10")
+    run.end()
+    run.start()
+    until(lambda: "ORDER 10, SELL 14 TEST, entry, " in run.cries(), "nobody knows how much of order 10 went in")
+    run.type("--done", "test", "10", "13")
+    until(lambda: "ORDER 11, " in run.cries(), "nor whether its exit did")
+    expect("ORDER 11, BUY 13 TEST, exit, " in run.cries(), True, "it names the units that have left, not those of the message: these are what the broker shows")
     run.end()
 
 
